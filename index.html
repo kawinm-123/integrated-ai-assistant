@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Integrated AI Assistant</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f4f6f9;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 780px;
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+      padding: 20px;
+    }
+    h2 { margin-top: 0; color: #1f2937; }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #e5e7eb;
+      margin-bottom: 14px;
+    }
+    .chat-box {
+      height: 340px;
+      overflow-y: auto;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 14px;
+      background: #fafafa;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 10px 14px;
+      border-radius: 8px;
+      line-height: 1.45;
+      font-size: 14px;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #2563eb;
+      color: #fff;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      color: #111827;
+    }
+    .sources {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px dashed #d1d5db;
+      font-size: 12px;
+      color: #4b5563;
+    }
+    details.tool-panel {
+      margin-top: 6px;
+      font-size: 12px;
+      background: #f3f4f6;
+      padding: 6px 10px;
+      border-radius: 6px;
+    }
+    details.tool-panel summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: #374151;
+    }
+    pre {
+      margin: 6px 0 0;
+      white-space: pre-wrap;
+      font-size: 11px;
+      color: #1f2937;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    input[type="text"] {
+      flex: 1;
+      padding: 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    button, select {
+      padding: 9px 14px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-secondary { background: #10b981; color: #fff; }
+    .btn-draft { background: #6366f1; color: #fff; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status-bar {
+      margin-top: 10px;
+      font-size: 13px;
+      min-height: 20px;
+    }
+    .loading { color: #2563eb; font-weight: 500; }
+    .error {
+      background: #fee2e2;
+      color: #b91c1c;
+      padding: 8px 12px;
+      border-radius: 6px;
+    }
+    .success { color: #059669; font-weight: 500; }
+    .draft-section {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid #e5e7eb;
+    }
+    textarea {
+      width: 100%;
+      height: 150px;
+      margin-top: 8px;
+      padding: 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 13px;
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>AI Support Assistant</h2>
+
+
+    <!-- File Upload Bar -->
+    <div class="toolbar">
+      <input type="file" id="docFile" accept=".txt,.md,.csv,.json,.log" />
+      <button class="btn-secondary" id="uploadBtn" onclick="uploadDocument()">Upload Document</button>
+      <span id="uploadStatus" class="success"></span>
+    </div>
+
+
+    <!-- Message List -->
+    <div class="chat-box" id="chatBox">
+      <div class="msg assistant">
+        Hello! Ask me about your order, upload a document to query it, or click <strong>Draft Email</strong> below to summarize our chat.
+      </div>
+    </div>
+
+
+    <!-- Loading & Error Indicator -->
+    <div class="status-bar" id="statusBar"></div>
+
+
+    <!-- Message Input Box -->
+    <div class="input-row">
+      <input type="text" id="msgInput" placeholder="Type your message..." onkeydown="if(event.key==='Enter') sendMessage()" />
+      <button class="btn-primary" id="sendBtn" onclick="sendMessage()">Send</button>
+    </div>
+
+
+    <!-- Draft Email Section -->
+    <div class="draft-section">
+      <div style="display:flex; gap:8px; align-items:center;">
+        <select id="toneSelect">
+          <option value="formal">Formal Tone</option>
+          <option value="friendly">Friendly Tone</option>
+        </select>
+        <button class="btn-draft" id="draftBtn" onclick="draftEmail()">Draft email</button>
+      </div>
+      <textarea id="draftArea" placeholder="Generated email draft (Subject & Body) will appear here..."></textarea>
+    </div>
+  </div>
+
+
+  <script>
+    const API_BASE = "http://localhost:8000";
+    const SESSION_ID = "default_session";
+
+
+    function setLoading(isLoading, text = "Thinking...") {
+      const status = document.getElementById("statusBar");
+      document.getElementById("sendBtn").disabled = isLoading;
+      document.getElementById("uploadBtn").disabled = isLoading;
+      document.getElementById("draftBtn").disabled = isLoading;
+      status.innerHTML = isLoading ? `<span class="loading">⏳ ${text}</span>` : "";
+    }
+
+
+    function showError(message) {
+      const status = document.getElementById("statusBar");
+      status.innerHTML = `<div class="error">⚠️ ${message}</div>`;
+    }
+
+
+    function appendMessage(role, text, sources = [], toolCalls = []) {
+      const chatBox = document.getElementById("chatBox");
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+
+
+      if (role === "assistant") {
+        // Sources under each answer
+        const srcDiv = document.createElement("div");
+        srcDiv.className = "sources";
+        srcDiv.innerHTML = `<strong>Sources:</strong> ${sources.length ? sources.join(", ") : "General Assistant Knowledge"}`;
+        div.appendChild(srcDiv);
+
+
+        // Bonus Challenge: Collapsible 'How I got this' panel
+        const details = document.createElement("details");
+        details.className = "tool-panel";
+        const summary = document.createElement("summary");
+        summary.textContent = `How I got this (${toolCalls.length} tool call${toolCalls.length === 1 ? "" : "s"})`;
+        const pre = document.createElement("pre");
+        pre.textContent = toolCalls.length
+          ? JSON.stringify(toolCalls, null, 2)
+          : "Direct LLM response (no external tools invoked).";
+        details.appendChild(summary);
+        details.appendChild(pre);
+        div.appendChild(details);
+      }
+
+
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+
+    async function sendMessage() {
+      const input = document.getElementById("msgInput");
+      const message = input.value.trim();
+      if (!message) return;
+
+
+      appendMessage("user", message);
+      input.value = "";
+      setLoading(true, "Generating answer...");
+
+
+      try {
+        const res = await fetch(`${API_BASE}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: SESSION_ID, message }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Unable to get a response from the server.");
+        }
+        const data = await res.json();
+        setLoading(false);
+        appendMessage("assistant", data.answer, data.sources, data.tool_calls);
+      } catch (err) {
+        setLoading(false);
+        showError(`Could not send message: ${err.message}`);
+      }
+    }
+
+
+    async function uploadDocument() {
+      const fileInput = document.getElementById("docFile");
+      const uploadStatus = document.getElementById("uploadStatus");
+      if (!fileInput.files.length) {
+        showError("Please choose a file before clicking Upload Document.");
+        return;
+      }
+
+
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+      setLoading(true, "Uploading document...");
+      uploadStatus.textContent = "";
+
+
+      try {
+        const res = await fetch(`${API_BASE}/documents`, {
+          method: "POST",
+          body: formData,
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Document upload failed.");
+        }
+        const data = await res.json();
+        setLoading(false);
+        uploadStatus.textContent = `✅ Uploaded: ${data.filename}`;
+      } catch (err) {
+        setLoading(false);
+        showError(`Upload error: ${err.message}`);
+      }
+    }
+
+
+    async function draftEmail() {
+      const tone = document.getElementById("toneSelect").value;
+      const draftArea = document.getElementById("draftArea");
+      setLoading(true, "Drafting summary email...");
+
+
+      try {
+        const res = await fetch(`${API_BASE}/draft-email`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: SESSION_ID, tone }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to generate email draft.");
+        }
+        const data = await res.json();
+        setLoading(false);
+        draftArea.value = `Subject: ${data.subject}\n\n${data.body}`;
+      } catch (err) {
+        setLoading(false);
+        showError(`Draft error: ${err.message}`);
+      }
+    }
+  </script>
+</body>
+</html>
